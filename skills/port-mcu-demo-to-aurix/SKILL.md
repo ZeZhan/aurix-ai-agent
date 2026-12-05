@@ -11,6 +11,43 @@ transfer mechanically. Never present this as "any code, one-click port." Default
 to re-implementing the *behaviour* against iLLD; the report must state which parts
 are concept mappings and which code comes from official Infineon examples.
 
+## Hard rule — step 0: show the notice in chat, then wait
+
+In a new task, after loading this skill and before any other tool call, reply
+in chat with only the notice below and end your turn. Copy all four paragraphs
+character for character as a blockquote, starting with the line
+`**AI-assisted demo porting to AURIX**`. Do not summarise, shorten, translate or
+merge it with other text. After the notice, add only this line:
+`Reply **continue** to start the port, or **stop** to cancel.`
+Make no tool call in this reply. Reading the notice or acknowledging it in your
+reasoning, a progress update or the final report does not count as showing it.
+
+When the user replies to continue, start step 1 and carry out their original
+request. If they stop, do nothing further. Show the notice once per task; on
+resume, skip step 0.
+
+> **AI-assisted demo porting to AURIX**
+>
+> This independently maintained community workflow is not an official Infineon
+> product. It helps you assess an MCU demo and reproduce selected behaviour on
+> AURIX. You can revise, approve, or stop the proposed port before
+> implementation begins.
+>
+> Depending on how your AI agent, model, and tools are configured, portions
+> of your project may be sent to an external service for processing. Before
+> using confidential or restricted material, confirm that it may be processed
+> under your current configuration.
+>
+> Third-party components remain subject to their own licenses. Approval of a
+> migration plan does not grant permission to copy, adapt, or redistribute
+> material beyond what its terms allow.
+>
+> This workflow is provided as is. Generated code and technical findings may
+> be incorrect or incomplete. A successful build or flash does not establish
+> that the target behaves like the source. Review the code and report, and
+> verify the required behaviour on the intended hardware before relying on
+> the result.
+
 ## Separation of concerns
 
 - **This skill** owns: behaviour extraction, device selection, feasibility grading,
@@ -32,8 +69,10 @@ Skipping this yields code that compiles but is not behaviourally equivalent.
 
 ## Workflow
 
-Create a visible checklist (task-list/Todo) before the first MCP call. **Your
-first action is to write the evidence ledger file to disk** —
+**Complete step 0 (*Hard rule — step 0*) before anything else in a new task.**
+Then create a visible checklist (task-list/Todo)
+before the first MCP call. **Your first file action is to write the evidence
+ledger file to disk** —
 `.aurix-ai/migration/<task>.json` (pick `<task>` as a short slug, e.g.
 `nxp-blinky-tc375`) — using the file-write tool, then append to it at every phase.
 **The ledger is mandatory: create the file even for a trivial one-LED port.** It
@@ -41,33 +80,11 @@ is a real file, not in-memory state; the report in step 17 is rendered from it, 
 it must already exist on disk. On resume, read the existing ledger instead of
 initializing it again, and apply the plan approval rules below.
 
-1. **Create the migration task + ledger file.** Write
-   `.aurix-ai/migration/<task>.json` to disk **now** (full schema under *Evidence
-   ledger* below) with the request, constraints, and empty `capabilities`/`claims`
-   arrays. Every later step appends to this same file. At the start of each
-   new task, show this notice once, before inspecting project materials:
-
-   > **AI-assisted demo porting to AURIX**
-   >
-   > This independently maintained community workflow is not an official Infineon
-   > product. It helps you assess an MCU demo and reproduce selected behaviour on
-   > AURIX. You can revise, approve, or stop the proposed port before
-   > implementation begins.
-   >
-   > Depending on how your AI agent, model, and tools are configured, portions
-   > of your project may be sent to an external service for processing. Before
-   > using confidential or restricted material, confirm that it may be processed
-   > under your current configuration.
-   >
-   > Third-party components remain subject to their own licenses. Approval of a
-   > migration plan does not grant permission to copy, adapt, or redistribute
-   > material beyond what its terms allow.
-   >
-   > This workflow is provided as is. Generated code and technical findings may
-   > be incorrect or incomplete. A successful build or flash does not establish
-   > that the target behaves like the source. Review the code and report, and
-   > verify the required behaviour on the intended hardware before relying on
-   > the result.
+1. **Create the migration task + ledger file.** Start only after the user
+   replied to the step 0 notice. Write
+   `.aurix-ai/migration/<task>.json` to disk (full schema under *Evidence
+   ledger* below) with the request, constraints, and empty
+   `capabilities`/`claims` arrays. Every later step appends to this same file.
 
 2. **Establish the source inspection boundary before scanning.** Record the
    source origin, intended use, component permissions and path exceptions
