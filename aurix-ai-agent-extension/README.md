@@ -118,7 +118,11 @@ The Configurator generates skill files in `.github/skills/`. Copilot loads
 them on-demand when your request matches the skill's description.
 
 Built-in skills: `aurix-behaviour-workflow`, `aurix-code-migration`,
-`aurix-cross-vendor-migration`, `aurix-illd-lookup`.
+`port-mcu-demo-to-aurix`, `aurix-illd-lookup`.
+When regenerating an older workspace, the Configurator backs up the retired
+cross-vendor `SKILL.md` as `SKILL.md.bak` so Copilot no longer loads it.
+The optional `aurix-debug-workflow` skill comes from the AURIX TCF Debugger
+extension for VS Code, not from this Configurator.
 
 You can add your own: create `.github/skills/<name>/SKILL.md` with YAML
 frontmatter (`name`, `description`) and Markdown instructions. Copilot
