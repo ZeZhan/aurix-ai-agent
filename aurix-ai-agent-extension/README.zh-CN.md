@@ -35,7 +35,7 @@
 安装 `.vsix` 后，点击活动栏（Activity Bar）中的 **AURIX AI** 图标打开
 Configurator。填写好设置后点击 **Generate Copilot Config**，随后以
 **Agent 模式**打开 Copilot Chat，在 **Configure Tools** 中启用
-**`aurix-mcp-server`**，然后输入需求。
+**AURIX MCP Server**，然后输入需求。
 
 无需安装 Python 或 uv。Windows x64 VSIX 已内置 uv，首次使用时会自动下载
 独立的 Python 环境和经过测试的 MCP 依赖。

@@ -77,6 +77,19 @@ function buildCopilotInstructions(config: GeneratorConfig): string {
   }
 
   lines.push(
+    "## Selecting a board for flashing",
+    "",
+    "When the user requests flashing, call `flash_list_devices` before `flash_program`.",
+    "Match the current project's target board (or exact MCU part if only a device is configured).",
+    "- One match: pass its numeric `id` as a string in `flash_program.device` (e.g. `\"0\"`).",
+    "- Multiple matches: list each matching ID and serial number (or `not reported`); wait for",
+    "  the user to choose, then pass that ID as a string. Never pick the first board by default.",
+    "- No match, unknown project target, or detection failed: explain why and do not flash.",
+    "Never substitute a board name for the detected ID or call `flash_program` without it.",
+    "",
+  );
+
+  lines.push(
     "## MCP tools (resolve the names exposed by the client)",
     "",
     "- `ads_create_project` — create a build-ready device skeleton (Makefile, linker,",
