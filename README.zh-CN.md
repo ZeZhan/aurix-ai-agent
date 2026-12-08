@@ -133,6 +133,53 @@ TC375，实现实时显示与一个小游戏 —— 全部由 AI agent 编写。
 |---|---|---|---|
 | [<img src="https://img.youtube.com/vi/MV0CGIHywlQ/hqdefault.jpg" width="320"/>](https://youtube.com/shorts/MV0CGIHywlQ) | *""* | ~60 s | [▶ 观看](https://youtube.com/shorts/MV0CGIHywlQ) |
 
+### Demo 6 —— 将 BLDC 电机示例移植到 AURIX（TC387 电机控制套件）
+[port-mcu-demo-to-aurix](skills/port-mcu-demo-to-aurix/SKILL.md) skill 将一个霍尔传感器六步换相 BLDC 示例移植到 TC387，由 TC387 驱动 TLE9180D 功率板。agent 读取原示例只是为了弄清它应该实现哪些行为，不复制其中任何代码。agent 把硬件映射到 AURIX，标出自己做的假设，并写出移植计划。在写任何代码之前，工程师审阅计划并补充安全规则：栅极驱动极性、复位后的安全状态、20 % 占空比上限、只滑行停车，以及锁存的故障保护。随后 agent 基于 iLLD 实现功能，复用 Infineon 官方示例，并烧录到板子上。串口控制台的输出和电机的实际运转都符合预期行为。每一个决定和测试结果都记录在证据账本和 `PORTING_REPORT.md` 中。
+
+| | 任务 | 模型 | 时长 | 链接 |
+|---|---|---|---|---|
+| [<img src="https://img.youtube.com/vi/J7mjZVm-43w/hqdefault.jpg" width="320"/>](https://youtu.be/J7mjZVm-43w) | 将霍尔传感器六步换相 BLDC 示例按功能移植到 KIT_A2G_TC387_MOTORCTR：审阅计划并加入安全规则，构建并烧录，台架验证，生成移植报告 | Claude Opus 5.5 · 约 1717.4 AI credits | ~70 min（视频约 11 min，部分步骤已加速） | [▶ 观看](https://youtu.be/J7mjZVm-43w) |
+
+<details>
+<summary>Prompt</summary>
+
+```text
+can you port the available ti_bldc_hall_trap/ to the KIT_A2G_TC387_5V_TFT ?
+make the motor spin under Hall-based six-step commutation, with start, stop, and duty adjustment.
+
+Hardware:
+Control board: KIT_A2G_TC387_5V_TFT.
+Power board: AURIX™ TC3xx Motor Control Power Board with TLE9180D-31QK gate driver (Infineon AP32541). BU6/BU7 mate with X102/X103 pin-for-pin.
+Motor: Nanotec DB42S03 BLDC. Hall wires go to power board X2 (H1/H2/H3 → HALLA/B/C) and reach the TC387 on P02.3/P02.4/P02.5. Motor phases are wired U → BU3, V → BU2, W → BU1 (not in U/V/W = BU1/BU2/BU3 order). The encoder is not connected.
+Supply: 12 V supply on BU4/BU5
+```
+
+</details>
+
+<details>
+<summary>计划审阅（Revise）</summary>
+
+以下是本次运行中的示例。请根据 agent 为你的项目提出的移植计划，调整审阅内容。
+
+```text
+Revise:
+
+- Pin mapping confirmed: P00.2 IL1 / P00.3 /IH1 -> BU1, P00.4 IL2 / P00.5 /IH2 -> BU2, P00.6 IL3 / P00.7 /IH3 -> BU3 (AP32541 Tables 15-20).
+- VAREF = 5 V was confirmed on this kit in an earlier run (VOLT_DC read 12.2 V at 12 V).
+
+Safety constraints (mandatory)
+- Polarity (/IH active-low, IL active-high) applies to the safe state, PWM, off-phases, stop and fault states. Never command IL high together with /IH low on the same leg.
+- Safe state from reset until `start`: ENA low, /IH high, IL low (set before any other init). Leave it only after TLE9180 init succeeds and I send `start`. Before `start`, ENA may go high only during the config write. This replaces "ENA kept high" in B8.
+- On every commutation, switch the outgoing legs OFF before switching the new legs on.
+- TLE9180 init passes only if signature 0xAC, CONFVALID=1, SPIERR=0, ERROR=0 and /ERR inactive. Before the check, read error registers 0x41..0x4D once to clear the ERROR bit latched at power-up.
+- PWM: high-side-only on the positive leg (IL low, /IH PWM); ground leg LS-ON; open leg OFF. No complementary PWM: the fixed 12 V adapter cannot absorb regenerated current.
+- Duty: start at about 10 %, ramp gradually. Hard cap 20 % at all times; `duty <n>` above 20 is rejected.
+- Stop by coasting only (all switches off, then ENA low); remove the `brake` command. Faults and direction changes coast the same way.
+- Faults (latched; coast + ENA low; `clear` before next `start`), in addition to the planned 5 A over-current check: stall while running (1 s), spin-up timeout (3 s), invalid Hall (0/7 > 10 ms) or skipped Hall step, /ERR active, DC-link outside 9-15 V (10-sample debounce).
+```
+
+</details>
+
 
 
 ---

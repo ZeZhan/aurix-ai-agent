@@ -143,6 +143,53 @@ AI-generated pose detection on a PC webcam, streamed over Ethernet to a TC375 dr
 |---|---|---|---|
 | [<img src="https://img.youtube.com/vi/MV0CGIHywlQ/hqdefault.jpg" width="320"/>](https://youtube.com/shorts/MV0CGIHywlQ) | Real-time pose game on TC375 | ~60 s | [▶ Watch](https://youtube.com/shorts/MV0CGIHywlQ) |
 
+### Demo 6 — Porting a BLDC motor demo to AURIX (TC387 motor control kit)
+The [port-mcu-demo-to-aurix](skills/port-mcu-demo-to-aurix/SKILL.md) skill ports a Hall-sensored six-step BLDC demo to a TC387 driving a TLE9180D power board. The agent reads the demo only to work out what the demo must do; none of it is copied. The agent maps the hardware to AURIX, flags its own assumptions and writes a porting plan. The engineer reviews the plan and adds safety rules before any code is written: gate-driver polarity, a safe state from reset, a 20 % duty cap, coast-only stop and latched faults. The agent then builds on iLLD, reusing official Infineon examples, and flashes the board. The serial uart console outputs and the running motor shows the expected behaviours. Every decision and result goes into an evidence ledger and `PORTING_REPORT.md`.
+
+| | Task | Model | Time | |
+|---|---|---|---|---|
+| [<img src="https://img.youtube.com/vi/J7mjZVm-43w/hqdefault.jpg" width="320"/>](https://youtu.be/J7mjZVm-43w) | Functional port of a Hall-sensored six-step BLDC demo to KIT_A2G_TC387_MOTORCTR: plan review with safety rules, build and flash, bench validation, porting report | Claude Opus 5.5 · ~1717.4 credits | ~70 min (video ~11 min, some steps sped up) | [▶ Watch](https://youtu.be/J7mjZVm-43w) |
+
+<details>
+<summary>Prompt</summary>
+
+```text
+can you port the available ti_bldc_hall_trap/ to the KIT_A2G_TC387_5V_TFT ?
+make the motor spin under Hall-based six-step commutation, with start, stop, and duty adjustment.
+
+Hardware:
+Control board: KIT_A2G_TC387_5V_TFT.
+Power board: AURIX™ TC3xx Motor Control Power Board with TLE9180D-31QK gate driver (Infineon AP32541). BU6/BU7 mate with X102/X103 pin-for-pin.
+Motor: Nanotec DB42S03 BLDC. Hall wires go to power board X2 (H1/H2/H3 → HALLA/B/C) and reach the TC387 on P02.3/P02.4/P02.5. Motor phases are wired U → BU3, V → BU2, W → BU1 (not in U/V/W = BU1/BU2/BU3 order). The encoder is not connected.
+Supply: 12 V supply on BU4/BU5
+```
+
+</details>
+
+<details>
+<summary>Plan review (revise)</summary>
+
+This is an example from this run. Adapt your review to the porting plan the agent proposes for your project.
+
+```text
+Revise:
+
+- Pin mapping confirmed: P00.2 IL1 / P00.3 /IH1 -> BU1, P00.4 IL2 / P00.5 /IH2 -> BU2, P00.6 IL3 / P00.7 /IH3 -> BU3 (AP32541 Tables 15-20).
+- VAREF = 5 V was confirmed on this kit in an earlier run (VOLT_DC read 12.2 V at 12 V).
+
+Safety constraints (mandatory)
+- Polarity (/IH active-low, IL active-high) applies to the safe state, PWM, off-phases, stop and fault states. Never command IL high together with /IH low on the same leg.
+- Safe state from reset until `start`: ENA low, /IH high, IL low (set before any other init). Leave it only after TLE9180 init succeeds and I send `start`. Before `start`, ENA may go high only during the config write. This replaces "ENA kept high" in B8.
+- On every commutation, switch the outgoing legs OFF before switching the new legs on.
+- TLE9180 init passes only if signature 0xAC, CONFVALID=1, SPIERR=0, ERROR=0 and /ERR inactive. Before the check, read error registers 0x41..0x4D once to clear the ERROR bit latched at power-up.
+- PWM: high-side-only on the positive leg (IL low, /IH PWM); ground leg LS-ON; open leg OFF. No complementary PWM: the fixed 12 V adapter cannot absorb regenerated current.
+- Duty: start at about 10 %, ramp gradually. Hard cap 20 % at all times; `duty <n>` above 20 is rejected.
+- Stop by coasting only (all switches off, then ENA low); remove the `brake` command. Faults and direction changes coast the same way.
+- Faults (latched; coast + ENA low; `clear` before next `start`), in addition to the planned 5 A over-current check: stall while running (1 s), spin-up timeout (3 s), invalid Hall (0/7 > 10 ms) or skipped Hall step, /ERR active, DC-link outside 9-15 V (10-sample debounce).
+```
+
+</details>
+
 ---
 
 ## 🛠️ What the agent can do
