@@ -57,7 +57,7 @@ resume, skip step 0.
   `examples_*` (find/read examples), `illd_*` (provision/lookup), `ads_*`
   (scaffold), `build_*` (compile), `flash_*` (program).
 - **AURIX Debug MCP** is optional and separate. For requested runtime validation,
-  read [aurix-debug-workflow](../aurix-debug-workflow/SKILL.md) and discover the
+  use `aurix-debug-workflow` from the AURIX TCF Debugger extension for VS Code and discover the
   actual exposed `debug_*` tools. That skill owns session control, startup
   parameters and readback; this skill owns the migration assertions and ledger.
 
@@ -132,7 +132,7 @@ initializing it again, and apply the plan approval rules below.
 14. **User confirmation to flash**, then **15. Flash** (`flash_program`). If the
     user said *build only* / *do not flash*, stop after build and report the ELF.
 16. **Runtime verification when requested.** Follow
-    [aurix-debug-workflow](../aurix-debug-workflow/SKILL.md) using AURIX Debug MCP
+    `aurix-debug-workflow` from the AURIX TCF Debugger using AURIX Debug MCP
     for L5. Reuse a suitable session or prepare an authorized startup; separate
     programming in step 15 does not skip startup flashing. Omit the removed
     `flash` input and follow the Debug Skill's preservation and full-erase

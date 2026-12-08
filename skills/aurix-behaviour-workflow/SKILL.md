@@ -6,7 +6,7 @@ description: Implement a hardware behaviour on AURIX (blink LED, configure PWM, 
 # Behaviour workflow (e.g. blink LED, PWM, UART, ADC)
 
 If the source project targets another vendor's MCU (NXP, ST, Renesas, TI), use
-`aurix-cross-vendor-migration` instead.
+[`port-mcu-demo-to-aurix`](../port-mcu-demo-to-aurix/SKILL.md) instead.
 
 1. **Research.** In the first turn, run `examples_search` and `#codebase`
    together. Then look up only the facts the code needs, each from its source:
@@ -33,7 +33,7 @@ If the source project targets another vendor's MCU (NXP, ST, Renesas, TI), use
    compiler-flag or Makefile errors, rerun `ads_create_project`; do not edit the
    Makefile.
 5. **Flash and verify only when asked.** Runtime verification follows
-   [aurix-debug-workflow](../aurix-debug-workflow/SKILL.md); build and flash
+   `aurix-debug-workflow` from the AURIX TCF Debugger extension for VS Code; build and flash
    success are not runtime evidence.
 6. **Report** the changed files, the source of each pin, the build and flash
    results and, if verified, each check with the values read. After flashing,

@@ -69,7 +69,11 @@ Configurator 会在 `.github/skills/` 下生成 skill 文件。当你的请求�
 skill 的 description 匹配时，Copilot 会按需加载它。
 
 内置 skill：`aurix-behaviour-workflow`、`aurix-code-migration`、
-`aurix-cross-vendor-migration`、`aurix-illd-lookup`。
+`port-mcu-demo-to-aurix`、`aurix-illd-lookup`。
+在旧工作区重新生成配置时，Configurator 会将旧跨厂商迁移 skill 的
+`SKILL.md` 备份为 `SKILL.md.bak`，Copilot 不再加载它。
+可选的 `aurix-debug-workflow` 由 VS Code 的 AURIX TCF Debugger 扩展提供，
+不由本 Configurator 生成。
 
 你也可以添加自己的：创建 `.github/skills/<name>/SKILL.md`，带上 YAML
 frontmatter（`name`、`description`）以及 Markdown 指令内容。Copilot 会自动

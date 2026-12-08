@@ -50,9 +50,9 @@ export const AVAILABLE_SKILLS: SkillDefinition[] = [
     description: "Find exact iLLD APIs, pin symbols and registers in the project's Libraries",
   },
   {
-    id: "aurix-cross-vendor-migration",
-    label: "Cross-Vendor Migration",
-    description: "Evaluate and functionally port NXP, ST, Renesas, or TI MCU demos to AURIX",
+    id: "port-mcu-demo-to-aurix",
+    label: "Port MCU Demo to AURIX",
+    description: "Assess a demo from another MCU platform and reimplement its behaviour on AURIX",
   },
 ];
 
@@ -100,7 +100,7 @@ function buildCopilotInstructions(config: GeneratorConfig): string {
     "## Requested runtime verification and debugging",
     "",
     "- When the user requests runtime verification, debugger readback, or fault",
-    "  diagnosis, read and follow [aurix-debug-workflow](skills/aurix-debug-workflow/SKILL.md)",
+    "  diagnosis, read and follow `aurix-debug-workflow`",
     "  before choosing debug tool arguments. This also applies after a behaviour",
     "  implementation or migration; build/flash success does not complete verification.",
     "- AURIX Debug MCP and that skill are separate and optional; both come from the",
@@ -230,6 +230,17 @@ export function generateCopilotConfig(
       } catch {
         // ignore cleanup errors
       }
+    }
+  }
+
+  // Retire the old discovery entry without losing workspace-specific edits.
+  const legacySkill = path.join(skillsDir, "aurix-cross-vendor-migration", "SKILL.md");
+  if (result.errors.length === 0 && fs.existsSync(legacySkill)) {
+    try {
+      fs.copyFileSync(legacySkill, `${legacySkill}.bak`, fs.constants.COPYFILE_EXCL);
+      fs.unlinkSync(legacySkill);
+    } catch (err) {
+      result.errors.push(`Could not retire ${legacySkill}; review the old skill and its backup: ${String(err)}`);
     }
   }
 
