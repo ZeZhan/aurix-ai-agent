@@ -131,6 +131,7 @@ export class ConfiguratorProvider implements vscode.WebviewViewProvider {
           <input type="checkbox" name="skill" value="${s.id}" checked />
           <div class="skill-info">
             <span class="skill-label">${s.label}</span>
+            <code class="skill-desc">${s.id}</code>
             <span class="skill-desc">${s.description}</span>
           </div>
         </label>`,
@@ -579,7 +580,7 @@ export class ConfiguratorProvider implements vscode.WebviewViewProvider {
     </div>
     <div class="card-body">
       <div class="mcp-section">
-        <div class="server-badge">Registered server: aurix-mcp-server</div>
+        <div class="server-badge">Bundled server: AURIX MCP Server</div>
         <div class="tools-grid">
           <div class="tool-item">
             <span class="tool-name">ads_create_project</span>
@@ -590,8 +591,12 @@ export class ConfiguratorProvider implements vscode.WebviewViewProvider {
             <span class="tool-desc">Build project (auto-PATHs toolchain)</span>
           </div>
           <div class="tool-item">
+            <span class="tool-name">flash_list_devices</span>
+            <span class="tool-desc">List connected kits with flasher IDs and serial numbers when reported</span>
+          </div>
+          <div class="tool-item">
             <span class="tool-name">flash_program</span>
-            <span class="tool-desc">Flash .elf/.hex to target board</span>
+            <span class="tool-desc">Program an ELF on the board selected by flasher ID</span>
           </div>
           <div class="tool-item">
             <span class="tool-name">examples_search</span>
@@ -607,11 +612,15 @@ export class ConfiguratorProvider implements vscode.WebviewViewProvider {
           </div>
           <div class="tool-item">
             <span class="tool-name">documentation_search</span>
-            <span class="tool-desc">Search bundled TC2xx/TC3xx/TC4Dx documentation</span>
+            <span class="tool-desc">Search device and board documentation with PDF page citations</span>
+          </div>
+          <div class="tool-item">
+            <span class="tool-name">documentation_read</span>
+            <span class="tool-desc">Read the rest of a search result by chunk ID</span>
           </div>
           <div class="tool-item">
             <span class="tool-name">illd_provision</span>
-            <span class="tool-desc">Install/refresh iLLD libraries</span>
+            <span class="tool-desc">List or copy iLLD modules into the project</span>
           </div>
           <div class="tool-item">
             <span class="tool-name">project_scan</span>
@@ -619,10 +628,14 @@ export class ConfiguratorProvider implements vscode.WebviewViewProvider {
           </div>
         </div>
       </div>
-      <p style="font-size:11px; color:var(--vscode-descriptionForeground); margin:10px 0 0; line-height:1.4;">
-        The extension registers this server. In Copilot Chat, open
-        <strong>Configure Tools</strong> and enable <code>aurix-mcp-server</code>.
-      </p>
+      <p class="skill-desc">In Copilot Chat, open <strong>Configure Tools</strong> and enable
+        <strong>AURIX MCP Server</strong>.</p>
+      <div class="mcp-section">
+        <div class="mcp-section-label">Optional: runtime debugging</div>
+        <p class="skill-desc">Install the separate <strong>AURIX TCF Debugger</strong> extension for
+          VS Code to get the Debug MCP server and the <code>aurix-debug-workflow</code> skill.
+          Neither is provided by this Configurator.</p>
+      </div>
     </div>
   </div>
 
