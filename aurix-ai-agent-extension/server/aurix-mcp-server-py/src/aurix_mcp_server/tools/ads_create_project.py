@@ -10,16 +10,21 @@ Mirrors src/tools.adsCreateProject.ts.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import zipfile
 from dataclasses import dataclass
-from typing import Any, Optional
+from pathlib import Path
+from typing import Any, Callable, Optional
 
+from . import ppu_build, ppu_scaffold
 from ..board_pins import deploy_board_pins, format_board_pins, normalize_board, resolve_board_pins, selected_board
 from ..context import load_workspace_context
 from ..illd_version import detect_illd_version, format_illd_version
@@ -29,6 +34,9 @@ from ..tooldef import TextContent, ToolContext, ToolResult
 # Template version — bump when Makefile/iLLD scan rules change
 # ---------------------------------------------------------------------------
 TEMPLATE_VERSION = "2026-11-01-v7-freemarker-in-acs-templates"
+CREATE_HEARTBEAT_SECONDS = 15
+_CREATE_LOCK = threading.Lock()
+_log = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Device metadata
@@ -235,8 +243,12 @@ def _find_initializer_root(studio_dir: str, info: DeviceInfo) -> str:
     )
 
 
-def find_project_initializer(studio_dir: str, info: DeviceInfo) -> InitializerPaths:
+def find_project_initializer(studio_dir: str, info: DeviceInfo, *, ppu: bool = False) -> InitializerPaths:
     root = _find_initializer_root(studio_dir, info)
+    if ppu and (Path(root) / "ProjectTemplates" / info.illd_dir / "ARC").is_dir():
+        raise ValueError(f"Unsupported TC4D7 + PPU project layout in {root}: this ADS initializer "
+                         "uses ARC/MetaWare or ARC GNU resources, not the supported ACS ARC LLVM flow. "
+                         "Select a compatible AURIX Configuration Studio installation. TriCore-only is separate.")
 
     # Find iLLD zip
     illd_dir = os.path.join(root, "iLLDs", "Full_Set")
@@ -244,8 +256,12 @@ def find_project_initializer(studio_dir: str, info: DeviceInfo) -> InitializerPa
         f for f in (os.listdir(illd_dir) if os.path.isdir(illd_dir) else [])
         if f.endswith(".zip") and info.illd_dir in f
     ]
+    if ppu and not illd_zips and os.path.isfile(os.path.join(illd_dir, "Libraries.zip")):
+        illd_zips = ["Libraries.zip"]
     if not illd_zips:
         raise FileNotFoundError(f"No iLLD zip found for {info.illd_dir} in {illd_dir}")
+    if ppu:
+        ppu_scaffold.check_library(Path(illd_dir, illd_zips[0]))
 
     pt_base = os.path.join(root, "ProjectTemplates", info.illd_dir)
     tricore_dir = os.path.join(pt_base, "TriCore")
@@ -273,6 +289,9 @@ def find_project_initializer(studio_dir: str, info: DeviceInfo) -> InitializerPa
     if not linker_gcc:
         # Fallback: use root Linker_conf even if specific folder not found
         linker_gcc = os.path.join(root, "Linker_conf")
+    if ppu and ppu_scaffold.uses_split_simple_main(Path(tricore_dir)):
+        # ACS 1.0.24 ships a separate TriCore script reserving the PPU flash and shared memory.
+        linker_gcc = os.path.join(root, "Linker_conf", "Gcc", info.illd_dir, "PPU")
 
     return InitializerPaths(
         root=root,
@@ -864,22 +883,35 @@ def describe_illd_source(source: Optional[dict[str, Any]]) -> str:
     return f'{os.path.basename(source["zip"])} from {source["ide"]}'
 
 
-def create_project_in_cache(device: str, studio_dir: str) -> dict[str, Any]:
+def create_project_in_cache(device: str, studio_dir: str, *, ppu: bool = False,
+                            stage: Callable[[str], None] = lambda _: None) -> dict[str, Any]:
     upper_device = normalize_device(device)
     info = DEVICE_MAP.get(upper_device)
     if not info:
         supported = ", ".join(DEVICE_MAP.keys())
         raise ValueError(f'Unknown device "{device}". Supported: {supported}')
 
-    cache_path = os.path.join(DEVICE_PROJECTS_CACHE, info.illd_dir)
+    if ppu and upper_device != "TC4D7":
+        raise ValueError("The PPU scaffold is supported only for TC4D7")
+    cache_key = f"{upper_device}-tricore-ppu" if ppu else info.illd_dir
+    version = f"{TEMPLATE_VERSION}-ppu-build-v2" if ppu else TEMPLATE_VERSION
+    cache_path = os.path.join(DEVICE_PROJECTS_CACHE, cache_key)
     marker_file = os.path.join(cache_path, ".device_project_ready")
     details: list[str] = []
     try:
-        pi: Optional[InitializerPaths] = find_project_initializer(studio_dir, info)
+        pi: Optional[InitializerPaths] = find_project_initializer(studio_dir, info, ppu=ppu)
         initializer_error: Optional[Exception] = None
     except FileNotFoundError as error:
+        if ppu:
+            raise
         pi, initializer_error = None, error
     source = _illd_source(pi, studio_dir) if pi else None
+    files = None
+    if ppu and pi:
+        files = ppu_scaffold.template_files(Path(pi.root), info.cores)
+        if not (Path(pi.linker_gcc) / "Lcf_Gcc_Tricore_Tc.lsl").is_file():
+            raise FileNotFoundError(f"Missing TC4D7 TriCore + PPU GCC linker script in {pi.linker_gcc}")
+        _ppu_compilers(studio_dir)
 
     # Check cache: the template is only reused when it was built from the iLLD the selected IDE provides.
     if os.path.isfile(marker_file):
@@ -891,18 +923,18 @@ def create_project_in_cache(device: str, studio_dir: str) -> dict[str, Any]:
             pass
         cached_version = marker.get("templateVersion")
         cached_source = marker.get("illdSource")
-        if cached_version == TEMPLATE_VERSION and source and _same_illd_source(cached_source, source):
-            details.append(f"Using cached project template at {cache_path} (v{TEMPLATE_VERSION})")
+        if cached_version == version and source and _same_illd_source(cached_source, source):
+            details.append(f"Using cached project template at {cache_path} (v{version})")
             return {"cachePath": cache_path, "info": info, "details": details, "illdSource": cached_source}
-        if cached_version == TEMPLATE_VERSION and source is None:
+        if cached_version == version and source is None:
             details.append(
                 f"The selected IDE has no iLLD for {info.illd_dir} ({initializer_error}); "
                 f"using the cached template built from {describe_illd_source(cached_source)}."
             )
             return {"cachePath": cache_path, "info": info, "details": details, "illdSource": cached_source}
-        if cached_version != TEMPLATE_VERSION:
+        if cached_version != version:
             details.append(
-                f"Cache at {cache_path} is stale (have={cached_version or 'unknown'}, need={TEMPLATE_VERSION}); regenerating."
+                f"Cache at {cache_path} is stale (have={cached_version or 'unknown'}, need={version}); regenerating."
             )
         else:
             details.append(
@@ -913,17 +945,22 @@ def create_project_in_cache(device: str, studio_dir: str) -> dict[str, Any]:
         raise initializer_error  # type: ignore[misc]
 
     # Clean and create
+    stage("Preparing a fresh template cache")
     if os.path.exists(cache_path):
         shutil.rmtree(cache_path, ignore_errors=True)
     os.makedirs(cache_path, exist_ok=True)
 
     # 1. Extract iLLD zip
     details.append(f"Extracting iLLD from {os.path.basename(pi.illd_zip)}...")
+    stage(details[-1])
     libraries_dir = os.path.join(cache_path, "Libraries")
     extract_zip(pi.illd_zip, libraries_dir)
 
     # 2. Copy source templates
-    if os.path.isdir(pi.source_templates):
+    stage("Generating sources and configuration")
+    if files is not None:
+        ppu_scaffold.populate(files, Path(cache_path))
+    elif os.path.isdir(pi.source_templates):
         src_count = 0
         # Collect source files from the template dir and SimpleMain subdir
         src_dirs = [pi.source_templates]
@@ -956,7 +993,7 @@ def create_project_in_cache(device: str, studio_dir: str) -> dict[str, Any]:
 
     # 3. Copy Configurations
     config_dest = os.path.join(cache_path, "Configurations")
-    if os.path.isdir(pi.config_templates):
+    if not ppu and os.path.isdir(pi.config_templates):
         os.makedirs(config_dest, exist_ok=True)
 
         # Determine actual config source dirs.
@@ -1013,13 +1050,18 @@ def create_project_in_cache(device: str, studio_dir: str) -> dict[str, Any]:
         details.append("Copied GCC linker scripts")
 
     # 5. Generate Makefile
-    make_details = generate_makefile(cache_path, info, studio_dir, upper_device)
-    details.extend(make_details)
+    stage("Generating the template Makefile")
+    if ppu:
+        if not os.path.isfile(os.path.join(lcf_dest, "Gcc", "Lcf_Gcc_Tricore_Tc.lsl")):
+            raise FileNotFoundError(f"Missing TC4D7 TriCore GCC linker script in {pi.linker_gcc}")
+        _generate_ppu_makefile(Path(cache_path), studio_dir)
+    else:
+        details.extend(generate_makefile(cache_path, info, studio_dir, upper_device))
 
     # Mark as ready
     with open(marker_file, "w", encoding="utf-8") as fh:
         json.dump({
-            "templateVersion": TEMPLATE_VERSION,
+            "templateVersion": version,
             "device": upper_device,
             "illdDir": info.illd_dir,
             "family": info.family,
@@ -1035,7 +1077,56 @@ def create_project_in_cache(device: str, studio_dir: str) -> dict[str, Any]:
 # MCP tool handler
 # ---------------------------------------------------------------------------
 
-async def _run(args: dict[str, Any], _ctx: ToolContext) -> ToolResult:
+async def _run(args: dict[str, Any], ctx: Optional[ToolContext]) -> ToolResult:
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    stages: asyncio.Queue[str] = asyncio.Queue()
+    stopped = threading.Event()
+
+    def stage(message: str) -> None:
+        if stopped.is_set():
+            raise InterruptedError("Project creation was cancelled")
+        loop.call_soon_threadsafe(stages.put_nowait, message)
+
+    def create() -> ToolResult:
+        # A cancelled to_thread call may still be copying files. Keep the shared
+        # template cache serialized until that operation actually releases it.
+        if not _CREATE_LOCK.acquire(blocking=False):
+            return ToolResult.text("Another project creation is active. Wait for it before retrying.", is_error=True)
+        try:
+            stage("Checking the project and selected ADS/ACS installation")
+            return _create(args, stage)
+        finally:
+            _CREATE_LOCK.release()
+
+    async def report(message: str) -> None:
+        if ctx is not None:
+            try:
+                await asyncio.wait_for(ctx.send_progress(f"ads_create_project: {message}", "stdout"), 3)
+            except Exception:
+                _log.debug("Could not deliver project creation progress", exc_info=True)
+
+    async def progress() -> None:
+        current = "Preparing project"
+        while True:
+            try:
+                current = await asyncio.wait_for(stages.get(), CREATE_HEARTBEAT_SECONDS)
+                await report(current)
+            except asyncio.TimeoutError:
+                await report(f"{current} ({int(loop.time() - started)}s elapsed)")
+
+    reporter = asyncio.create_task(progress())
+    try:
+        result = await asyncio.to_thread(create)
+    finally:
+        stopped.set()
+        reporter.cancel()
+        await asyncio.gather(reporter, return_exceptions=True)
+    await report("Creation failed; see tool result." if result.is_error else "Project creation complete.")
+    return result
+
+
+def _create(args: dict[str, Any], stage: Callable[[str], None]) -> ToolResult:
     device = (args.get("device") or "").strip()
     workspace = (args.get("workspace") or "").strip() or None
 
@@ -1052,6 +1143,19 @@ async def _run(args: dict[str, Any], _ctx: ToolContext) -> ToolResult:
         )
 
     try:
+        extra = args.get("additionalArchitectures")
+        if extra is not None and extra != [] and extra != ["ppu"]:
+            raise ValueError('additionalArchitectures currently accepts only ["ppu"] for TC4D7 (no CDSP/SCR)')
+        ppu = bool(extra)
+        if ppu and upper_device != "TC4D7":
+            raise ValueError("The PPU scaffold is supported only for TC4D7")
+        upgrade_ppu = bool(ppu and workspace and ppu_scaffold.matches(Path(workspace))
+                           and not (Path(workspace) / "Makefile").exists())
+        if workspace:
+            if ppu and not upgrade_ppu:
+                ppu_scaffold.check_workspace(Path(workspace))
+            elif not ppu and (Path(workspace) / ppu_scaffold.MANIFEST).exists():
+                raise ValueError("Refusing to replace a multi-architecture project with a TriCore-only template")
         board = selected_board(args.get("board"), workspace, device)
         if device.upper().startswith("KIT_") and board and normalize_board(device) != board:
             return ToolResult.text("ads_create_project failed: device and board specify different boards", is_error=True)
@@ -1069,7 +1173,16 @@ async def _run(args: dict[str, Any], _ctx: ToolContext) -> ToolResult:
         )
 
     try:
-        result = create_project_in_cache(upper_device, studio_dir)
+        if upgrade_ppu and workspace:
+            stage("Generating the missing TriCore + PPU Makefile")
+            target = Path(workspace).resolve()
+            _generate_ppu_makefile(target, studio_dir)
+            return ToolResult.text(f"Generated the missing TC4D7 TriCore + PPU Makefile in {target}; "
+                                   "existing application files are unchanged. Call build_run next.",
+                                   structured={"ok": True, **ppu_scaffold.TARGETS, "deployedTo": str(target),
+                                               "buildReady": True})
+        stage("Checking the cached template against the selected IDE")
+        result = create_project_in_cache(upper_device, studio_dir, ppu=ppu, stage=stage)
         cache_path = result["cachePath"]
         details = result["details"]
         info = result["info"]
@@ -1079,6 +1192,11 @@ async def _run(args: dict[str, Any], _ctx: ToolContext) -> ToolResult:
         illd_source_text = describe_illd_source(result.get("illdSource"))
 
         if workspace:
+            stage("Deploying the project, including iLLD libraries, to the workspace")
+        if workspace and ppu:
+            deployed_to = os.path.abspath(workspace)
+            ppu_scaffold.deploy(Path(cache_path), Path(deployed_to))
+        elif workspace:
             deployed_to = os.path.abspath(workspace)
             if os.path.isdir(os.path.join(deployed_to, "Libraries", "iLLD")):
                 illd_source_text = "existing project Libraries/ (kept; not replaced by the IDE's iLLD)"
@@ -1101,6 +1219,7 @@ async def _run(args: dict[str, Any], _ctx: ToolContext) -> ToolResult:
                         deploy_details.append(f"Preserved existing {f}")
 
         target_path = deployed_to or cache_path
+        stage("Reading the iLLD version and resolving board pin labels")
         illd_version = detect_illd_version(target_path)
         if deployed_to:
             board_pins = deploy_board_pins(deployed_to, board, studio_dir)
@@ -1119,6 +1238,8 @@ async def _run(args: dict[str, Any], _ctx: ToolContext) -> ToolResult:
             *[f"  {d}" for d in details],
             *[f"  {d}" for d in deploy_details],
         ]
+        if ppu:
+            lines.append("  TriCore + PPU: make all builds separate ELF, HEX and map files under build/tricore and build/ppu.")
         if deployed_to:
             lines.append("  Makefile is ready — call build_run next.")
 
@@ -1127,6 +1248,7 @@ async def _run(args: dict[str, Any], _ctx: ToolContext) -> ToolResult:
             structured_content={
                 "ok": True,
                 "device": upper_device,
+                **({"architectures": ["tricore", "ppu"], "buildReady": True} if ppu else {}),
                 "deployedTo": deployed_to,
                 "cachePath": cache_path,
                 "illdDir": info.illd_dir,
@@ -1148,6 +1270,26 @@ async def _run(args: dict[str, Any], _ctx: ToolContext) -> ToolResult:
 # Exported helper: regenerate Makefile for an existing workspace
 # ---------------------------------------------------------------------------
 
+def _ppu_compilers(studio_dir: str) -> tuple[str, Path]:
+    studio = Path(studio_dir)
+    arc = next((p for p in (studio / "arc-llvm/bin", studio / "eclipse/arc-llvm/bin")
+                if all((p / f).is_file() for f in ("clang.exe", "llvm-objcopy.exe", "ld.lld.exe"))), None)
+    gcc = find_gcc_cross_compile_prefix(studio_dir)
+    if arc is None or not gcc or not all(Path(gcc + f).is_file() for f in ("gcc.exe", "objcopy.exe")):
+        raise ValueError(f"Cannot create a build-ready TC4D7 + PPU project: expected local TriCore GCC "
+                         f"and ARC LLVM (clang, ld.lld, llvm-objcopy) in the selected IDE {studio}.")
+    return gcc, arc
+
+
+def _generate_ppu_makefile(root: Path, studio_dir: str) -> None:
+    for required in ("Configurations/Ifx_Cfg.h", "Libraries/iLLD/TC4xx/ArcEV/Ppu/Std/IfxPpu.h",
+                     "PPU/Ppu_Main.c", "PPU/Lcf_Llvm_ArcEV_Ppu.lsl", "Lcf/Gcc/Lcf_Gcc_Tricore_Tc.lsl"):
+        if not (root / required).is_file():
+            raise FileNotFoundError(f"Incomplete TC4D7 + PPU project: missing {root / required}")
+    gcc, arc = _ppu_compilers(studio_dir)
+    ppu_build.generate(root, gcc, arc.as_posix())
+
+
 def regenerate_makefile_for_workspace(workspace_dir: str) -> Optional[str]:
     """Regenerate the Makefile in-place for a workspace that already has
     Libraries + Configurations deployed. Called by examples_import after
@@ -1156,6 +1298,11 @@ def regenerate_makefile_for_workspace(workspace_dir: str) -> Optional[str]:
     Returns None if the workspace is not a valid ads_create_project workspace,
     or a status string on success.
     """
+    if (Path(workspace_dir) / ppu_scaffold.MANIFEST).exists():
+        if not ppu_scaffold.matches(Path(workspace_dir)):
+            raise ValueError("Unsupported multi-architecture project manifest; Makefile not regenerated")
+        _generate_ppu_makefile(Path(workspace_dir), resolve_studio_dir(workspace_dir))
+        return "Generated TC4D7 TriCore + PPU Makefile"
     ifx_cfg_path = os.path.join(workspace_dir, "Configurations", "Ifx_Cfg.h")
     if not os.path.isfile(ifx_cfg_path):
         return None
@@ -1196,5 +1343,3 @@ def regenerate_makefile_for_workspace(workspace_dir: str) -> Optional[str]:
 # ---------------------------------------------------------------------------
 # Tool definition
 # ---------------------------------------------------------------------------
-
-

@@ -68,7 +68,6 @@ def build_instructions() -> str:
     )
     build_cmd = _str(ctx.get("defaultBuildCommand"))
     build_cwd = _str(ctx.get("defaultBuildCwd"))
-    flash_cmd = _str(ctx.get("defaultFlashCommand"))
     ide_path = _str(ctx.get("idePath"))
 
     lines = [
@@ -79,9 +78,9 @@ def build_instructions() -> str:
         "",
         "PREFERRED WORKFLOW — always use the AURIX MCP tools instead of raw shell commands:",
         "  • Build  → call the `build_run` tool (auto-prepends tricore-gcc and make to PATH).",
-        "  • Flash  → call the `flash_program` tool with the produced .elf. It auto-locates "
-        "aurixflasher.exe from your AURIX IDE install under C:\\\\Infineon (AURIX Development Studio / "
-        "Configuration Studio), C:\\\\Infineon\\\\ide\\\\tools\\\\, or context.json. Just pass the image path.",
+        "  • Flash only on request: flash_list_devices, then flash_program for the current workspace. "
+        "The user must approve a fresh local dialog for each write. For TriCore + PPU omit image. "
+        "Never substitute a shell command, build tool or debugger to bypass a refusal.",
         "  • Project scan / examples / iLLD provisioning → use the `*_scan`, `examples_*`, `illd_*` tools.",
         "",
         "DO NOT recursively search C:\\Infineon for make.exe / aurixflasher.exe — the MCP tools already know "
@@ -98,8 +97,6 @@ def build_instructions() -> str:
             lines.append(f"  defaultBuildCommand: {build_cmd}")
         if build_cwd:
             lines.append(f"  defaultBuildCwd:     {build_cwd}")
-    if flash_cmd:
-        lines.append(f"  defaultFlashCommand: {flash_cmd}")
     if ide_path:
         lines.append(f"  idePath:             {ide_path}")
 
@@ -173,12 +170,15 @@ mcp = FastMCP(SERVER_NAME, instructions=build_instructions())
         "Extracts iLLD libraries, configuration files, linker scripts, and source stubs "
         "for the specified device into a reusable cache directory. "
         "If 'workspace' is provided, deploys the skeleton into that directory. "
-        "An optional specific board selects its local BSP pin-label file; existing project BPL files are preserved."
+        "An optional specific board selects its local BSP pin-label file; existing project BPL files are preserved. "
+        "For a new TC4D7 TriCore + PPU project, pass additionalArchitectures=['ppu']. "
+        "The generated Makefile builds separate TriCore GCC and ARC LLVM images; CDSP and SCR are not supported."
     ),
     annotations=_ann("write"),
 )
 async def ads_create_project(
     device: str, workspace: str | None = None, board: str | None = None,
+    additionalArchitectures: list[Literal["ppu"]] | None = None, ctx: Context | None = None,
 ) -> CallToolResult:
     """Create/deploy an ADS device project template.
 
@@ -186,15 +186,17 @@ async def ads_create_project(
         device: Target device (e.g. TC4D7, TC387, TC397).
         workspace: Target workspace directory to deploy into. If omitted, only caches the template.
         board: Specific board ID (e.g. KIT_A2G_TC375_LITE). Defaults to the selected board when available.
+        additionalArchitectures: Omit for TriCore only; ["ppu"] adds PPU sources for TC4D7.
     """
-    args = _clean(device=device, workspace=workspace, board=board)
-    return _to_call_result(await ads_create_project_run(args, _tool_context(None)))
+    args = _clean(device=device, workspace=workspace, board=board, additionalArchitectures=additionalArchitectures)
+    return _to_call_result(await ads_create_project_run(args, _tool_context(ctx)))
 
 
 @mcp.tool(
     name="build_run",
     description=(
-        "Build an AURIX project with auto-detected tricore-gcc and make. "
+        "Build an AURIX project with auto-detected tricore-gcc and make. Generated TC4D7 + PPU projects "
+        "also build the PPU image with the selected ACS ARC LLVM toolchain. "
         "For a normal build, pass workspace only and omit command and timeoutMs; command is reserved "
         "for an actual custom shell command. A first full build compiles the iLLD and can take several "
         "minutes (default timeout 10 min). Results include bounded diagnostic previews; "
@@ -391,40 +393,26 @@ async def documentation_read(
 @mcp.tool(
     name="flash_program",
     description=(
-        "Program an ELF image via aurixflasher.exe (resolves device id via lsmcdd when available). "
-        "If image is omitted, the newest .elf under <workspace>/build is auto-selected."
+        "Flash one matching board only after a mandatory local Windows user confirmation every time. "
+        "TriCore: specify a project ELF/HEX or omit if exactly one ELF. TC4D7 + PPU: omit image "
+        "to program both project HEX files together. No shell commands, partial multi-core flashes or retries."
     ),
     annotations=_ann("destructive"),
 )
 async def flash_program(
     workspace: str | None = None,
     image: str | None = None,
-    command: str | None = None,
-    cwd: str | None = None,
-    flasherPath: str | None = None,
-    lsmcddPath: str | None = None,
+    command: None = None,
+    cwd: None = None,
+    flasherPath: None = None,
+    lsmcddPath: None = None,
     device: str | None = None,
     timeoutMs: int | None = None,
     ctx: Context | None = None,
 ) -> CallToolResult:
-    """Program an ELF image onto the target.
-
-    Args:
-        workspace: Workspace root path.
-        image: ELF image path for aurixflasher mode. Optional — if omitted, the newest
-            .elf under <workspace>/build is auto-discovered.
-        command: Actual custom shell command for a custom flash flow. Omit for normal
-            aurixflasher mode; do not pass "flash" or "program" as an intent label.
-        cwd: Working directory for command mode. Relative values are resolved against workspace.
-        flasherPath: Path to aurixflasher.exe.
-        lsmcddPath: Path to lsmcdd.exe for device name -> id mapping.
-        device: Device name or numeric id.
-        timeoutMs: Timeout in milliseconds.
-    """
-    args = _clean(
-        workspace=workspace, image=image, command=command, cwd=cwd,
-        flasherPath=flasherPath, lsmcddPath=lsmcddPath, device=device, timeoutMs=timeoutMs,
-    )
+    """Program one confirmed image set. device is an optional numeric flasher ID."""
+    args = _clean(workspace=workspace, image=image, device=device, timeoutMs=timeoutMs,
+                  command=command, cwd=cwd, flasherPath=flasherPath, lsmcddPath=lsmcddPath)
     return _to_call_result(await flash_program_run(args, _tool_context(ctx)))
 
 
@@ -438,13 +426,9 @@ async def flash_program(
     ),
     annotations=_ann("read"),
 )
-async def flash_list_devices(flasherPath: str | None = None) -> CallToolResult:
-    """List connected AURIX kits and their board hardware versions.
-
-    Args:
-        flasherPath: Optional path to AURIXFlasher.exe; located automatically when omitted.
-    """
-    result = await asyncio.to_thread(detect_connected_devices, flasherPath, use_cache=False)
+async def flash_list_devices() -> CallToolResult:
+    """List connected AURIX kits using the locally installed flasher."""
+    result = await asyncio.to_thread(detect_connected_devices, use_cache=False)
     if not result["ok"]:
         return _to_call_result(ToolResult.text(f'flash_list_devices error: {result["error"]}', is_error=True))
     devices = result["devices"]

@@ -86,6 +86,10 @@ function buildCopilotInstructions(config: GeneratorConfig): string {
     "  the user to choose, then pass that ID as a string. Never pick the first board by default.",
     "- No match, unknown project target, or detection failed: explain why and do not flash.",
     "Never substitute a board name for the detected ID or call `flash_program` without it.",
+    "Every write requires a fresh local Windows confirmation for that board and image set.",
+    "For a generated TC4D7 TriCore + PPU project, omit `image`: both HEX files go in one operation.",
+    "On cancellation, mismatch or failure, stop. Never retry automatically or use a shell, build",
+    "command or debugger to bypass the flash confirmation.",
     "",
   );
 

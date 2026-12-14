@@ -129,7 +129,9 @@ initializing it again, and apply the plan approval rules below.
     report the build outcome at step 17. Otherwise run the checklist before asking
     to flash. (Until a `flash.preflight` MCP tool exists, verify verbally and
     report any item you could not confirm.)
-14. **User confirmation to flash**, then **15. Flash** (`flash_program`). If the
+14. **Select the matching board**, then **15. Flash** (`flash_program`). The local
+    confirmation dialog authorizes one write only. If declined, stop here; do not
+    retry or start a debugger download. If the
     user said *build only* / *do not flash*, stop after build and report the ELF.
 16. **Runtime verification when requested.** Follow
     `aurix-debug-workflow` from the AURIX TCF Debugger using AURIX Debug MCP

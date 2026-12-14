@@ -98,7 +98,7 @@ class ConnectedDeviceTests(unittest.TestCase):
     def test_old_flasher_without_board_report_falls_back_to_newer_one(self) -> None:
         old = "AURIX Flasher Software Tool 3.0.10.0\n::Connected to device... [TC4x] TC4Dx \nAURIXFlasher Exit Status: Pass\n"
         outputs = {"old.exe": old, "new.exe": DETECT_OUTPUT}
-        run = lambda command, **_: type("Completed", (), {"stdout": outputs[command[0]].encode(), "stderr": b""})()
+        run = lambda command, **_: type("Completed", (), {"stdout": outputs[command[0]].encode(), "stderr": b"", "returncode": 0})()
         with tempfile.TemporaryDirectory() as home, \
                 patch.object(connected_devices, "LAST_FLASHER_FILE", os.path.join(home, "detect-flasher.json")), \
                 patch.object(connected_devices, "find_flashers", return_value=["old.exe", "new.exe"]), \
@@ -123,7 +123,7 @@ class ConnectedDeviceTests(unittest.TestCase):
         )
         failed = "AURIX Flasher Software Tool 3.1.0.0\n::Detect all error [DAS server not found]\n"
         outputs = {"empty.exe": empty, "failed.exe": failed}
-        run = lambda command, **_: type("Completed", (), {"stdout": outputs[command[0]].encode(), "stderr": b""})()
+        run = lambda command, **_: type("Completed", (), {"stdout": outputs[command[0]].encode(), "stderr": b"", "returncode": 0})()
         with tempfile.TemporaryDirectory() as home, \
                 patch.object(connected_devices, "LAST_FLASHER_FILE", os.path.join(home, "detect-flasher.json")), \
                 patch.object(connected_devices.subprocess, "run", side_effect=run) as probe:

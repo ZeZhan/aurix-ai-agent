@@ -33,7 +33,9 @@ If the source project targets another vendor's MCU (NXP, ST, Renesas, TI), use
    compiler-flag or Makefile errors, rerun `ads_create_project`; do not edit the
    Makefile.
 5. **Flash and verify only when asked.** Before `flash_program`, follow the workspace
-   instructions for selecting a board by its detected ID. Runtime verification follows
+   instructions for selecting a board by its detected ID. Each write requires its own
+   local confirmation dialog. Stop on cancellation; do not retry or use another tool to flash.
+   Runtime verification follows
    `aurix-debug-workflow` from the AURIX TCF Debugger extension for VS Code; build and flash
    success are not runtime evidence.
 6. **Report** the changed files, the source of each pin, the build and flash
