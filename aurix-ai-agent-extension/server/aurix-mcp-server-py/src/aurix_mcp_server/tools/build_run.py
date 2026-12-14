@@ -15,9 +15,10 @@ import tempfile
 import threading
 import time
 from collections import deque
+from pathlib import Path
 from typing import Any, Optional
 
-from .. import build_cache
+from .. import build_cache, flash_build_state
 from ..context import context_get, load_workspace_context
 from ..illd_version import format_illd_version, quick_illd_version
 from ..tooldef import TextContent, ToolContext, ToolResult
@@ -242,8 +243,29 @@ async def _run(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     workspace_root = ensure_directory(workspace_candidate)
     cwd = _resolve_build_cwd(workspace_root, args.get("cwd"))
 
+    root = Path(workspace_root)
+    try:
+        with flash_build_state.guard(root) as directory:
+            flash_build_state.record(directory, "incomplete")
+            result = await _execute(args, ctx, context.data, workspace_root, cwd)
+            command = (result.structured_content or {}).get("command", "")
+            configured = context_get(context.data, "toolchain", "buildCommand")
+            # A successful partial target (or arbitrary shell command) cannot clear a failed build.
+            if (not result.is_error and Path(cwd) == root
+                    and ((isinstance(configured, str) and configured.strip()
+                          and command == _normalize_build_command(configured))
+                         or re.fullmatch(r"(?:make|mingw32-make|gmake)(?:\.exe)?"
+                                         r"(?:\s+(?:--output-sync|-j\d+|clean))*\s+all", command, re.I))):
+                flash_build_state.record(directory, "ok")
+            return result
+    except (ValueError, OSError) as error:
+        return ToolResult.text(f"build_run: {error}", is_error=True)
+
+
+async def _execute(args: dict[str, Any], ctx: ToolContext, context_data: Optional[dict[str, Any]],
+                   workspace_root: str, cwd: str) -> ToolResult:
     command_arg = args.get("command")
-    ctx_command = context_get(context.data, "toolchain", "buildCommand")
+    ctx_command = context_get(context_data, "toolchain", "buildCommand")
     ctx_command = ctx_command.strip() if isinstance(ctx_command, str) else ""
     default_command = _normalize_build_command(ctx_command or DEFAULT_BUILD_COMMAND)
     if isinstance(command_arg, str) and command_arg.strip():
@@ -483,6 +505,3 @@ async def _run(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
             "illdVersion": illd_version,
         },
     )
-
-
-

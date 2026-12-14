@@ -14,7 +14,6 @@ import subprocess
 import time
 from typing import Any, Optional
 
-from .context import load_workspace_context
 
 DETECTION_ENVIRONMENT_VARIABLE = "AURIX_DEVICE_DETECTION"
 CACHE_SECONDS = 30.0
@@ -118,10 +117,12 @@ def find_flashers() -> list[str]:
     """
     from .tools.flash_program import _configured_studio_roots, _probe_known_flasher_locations
 
-    context = load_workspace_context(None)
-    preferred = _probe_known_flasher_locations(["AURIXFlasher.exe", "aurixflasher.exe"], _configured_studio_roots(context.data))
+    preferred = _probe_known_flasher_locations(["AURIXFlasher.exe", "aurixflasher.exe"], _configured_studio_roots(None))
     found = {os.path.normcase(os.path.abspath(path)): os.path.abspath(path) for pattern in _FLASHER_GLOBS for path in glob.glob(pattern)}
-    ordered = [_remembered_flasher(), preferred, *sorted(found.values(), key=_flasher_version, reverse=True)]
+    if preferred:
+        found[os.path.normcase(os.path.abspath(preferred))] = preferred
+    remembered = os.path.normcase(os.path.abspath(_remembered_flasher() or ""))
+    ordered = [found.get(remembered), preferred, *sorted(found.values(), key=_flasher_version, reverse=True)]
     candidates: list[str] = []
     for path in ordered:
         if path and _supports_detection(path) and all(os.path.normcase(path) != os.path.normcase(seen) for seen in candidates):
@@ -140,6 +141,9 @@ def _run_detect(path: str) -> dict[str, Any]:
     output = completed.stdout.decode("utf-8", errors="replace") + completed.stderr.decode("utf-8", errors="replace")
     if _NO_DEVICES.search(output) and not _MULTI_DEVICE_SUMMARY.search(output):
         return {"ok": True, "flasherPath": path, "devices": []}
+    if completed.returncode != 0 or re.search(r"Exit Status:\s*Fail", output, re.IGNORECASE):
+        return {"ok": False, "flasherPath": path, "devices": [],
+                "error": f"AURIXFlasher detection reported failure (exit {completed.returncode})"}
     if not _MULTI_DEVICE_SUMMARY.search(output):
         banner = re.search(r"AURIX Flasher Software Tool\s+v?(\d+(?:\.\d+)+)", output, re.IGNORECASE)
         version = tuple(int(part) for part in banner[1].split(".")) if banner else _flasher_version(path)
@@ -150,7 +154,11 @@ def _run_detect(path: str) -> dict[str, Any]:
             tail = " | ".join(line.strip(" :") for line in output.strip().splitlines()[-4:] if line.strip())
             error = f"AURIXFlasher -detect all returned no device list: {tail or 'no output'}"
         return {"ok": False, "flasherPath": path, "devices": [], "error": error}
-    return {"ok": True, "flasherPath": path, "devices": parse_detect_output(output)}
+    devices = parse_detect_output(output)
+    summary = re.search(r"Detected\s+(\d+)\s+connected\s+device", output, re.I)
+    if summary and int(summary[1]) != len(devices):
+        return {"ok": False, "flasherPath": path, "devices": [], "error": "Incomplete connected device list"}
+    return {"ok": True, "flasherPath": path, "devices": devices}
 
 
 def detect_connected_devices(flasher_path: Optional[str] = None, *, use_cache: bool = True) -> dict[str, Any]:

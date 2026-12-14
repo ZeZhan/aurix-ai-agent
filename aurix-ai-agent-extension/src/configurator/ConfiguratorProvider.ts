@@ -596,7 +596,7 @@ export class ConfiguratorProvider implements vscode.WebviewViewProvider {
           </div>
           <div class="tool-item">
             <span class="tool-name">flash_program</span>
-            <span class="tool-desc">Program an ELF on the board selected by flasher ID</span>
+            <span class="tool-desc">Confirm each flash locally: one TriCore image or both TC4D7 TriCore + PPU HEX files</span>
           </div>
           <div class="tool-item">
             <span class="tool-name">examples_search</span>
