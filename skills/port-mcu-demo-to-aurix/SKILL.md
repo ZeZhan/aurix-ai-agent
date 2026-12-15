@@ -108,7 +108,8 @@ initializing it again, and apply the plan approval rules below.
    the blocker, missing evidence and possible scope/target changes; go to
    step 17 rather than offering to execute the blocked design.
 8. **Stop for plan approval.** Show the path, revision, scope, ownership and
-   risks. Offer **Approve this revision / Revise / Stop**. Until approved,
+   risks. Offer **Approve this revision / Revise / Stop**, then wait as
+   described in *Waiting for a user decision*. Until approved,
    do not scaffold, write application code, build, or access hardware. Apply
    the same gate to a one-LED demo.
 9. **Create a dedicated project folder — never scaffold at the workspace root.**
@@ -150,7 +151,9 @@ initializing it again, and apply the plan approval rules below.
 17. **Write `PORTING_REPORT.md` to the workspace root** — an actual file, using
     the file-write tool, rendered from the on-disk ledger (not an ad-hoc chat
     summary). Confirm `.aurix-ai/migration/<task>.json` is current first. **Always
-    write this file — even on NO-GO, INSUFFICIENT_EVIDENCE, or build-only.** The
+    write this file — even on NO-GO, INSUFFICIENT_EVIDENCE, or build-only.** Do
+    not write it while a user decision is pending, such as plan approval; a
+    pending decision is not an outcome. The
     task is complete only when **both** the ledger JSON **and** `PORTING_REPORT.md`
     exist on disk; do not report success until both files are written. Include the
     AURIX-vs-source comparison section only if the port is non-trivial (see
@@ -337,6 +340,24 @@ Confirm before flashing (verbally until a dedicated MCP checker exists): Makefil
 and ELF present · debug probe connected · `icas` service running · Flasher path &
 version · target chip matches the selected device · chip is connectable · user
 authorised the flash. Report any item you could not verify.
+
+## Waiting for a user decision
+
+Plan approval (step 8) and any other question this workflow asks the user
+are decisions. For each one:
+
+1. Put the full question and its options in a chat reply, then end your turn
+   and wait for the user's next message. This is the required way to wait.
+2. A question or form tool is optional, as an addition to that chat reply.
+   If it fails, is unavailable, times out or returns no answer, that is not
+   a decision: do not treat it as approval, stop or skip, and do not continue
+   to later steps. Make sure the question is in chat and end your turn.
+3. Only an explicit user answer counts. Record it in the ledger before
+   acting on it.
+
+While a decision is pending, do not write `PORTING_REPORT.md` and do not
+start any later step. The flash confirmation dialog in step 14 is handled by
+`flash_program` itself and follows the rules of that step.
 
 ## License / provenance governance
 
