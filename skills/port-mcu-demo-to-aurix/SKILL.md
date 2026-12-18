@@ -180,7 +180,7 @@ behaviour row and one implementation step. For a larger port, organize rows by
 observable behaviour across peripherals, not by driver initialization.
 
 ```markdown
-# Migration plan: <task> | revision <n> | <pending / approved>
+# Porting plan: <task> | revision <n> | <pending / approved>
 - Source: <project, active build configuration and evidence>
 - Target: <part, package, board and hardware revision>
 - Scope: <requested implementation/build limits>; excluded: <features>
@@ -454,7 +454,7 @@ with evidence/confidence. Cover both sides:
 ## `PORTING_REPORT.md` template (write this file to the workspace root, rendered from the ledger)
 
 ```markdown
-# Cross-Vendor Migration Report
+# AURIX Porting Report: <task>
 
 - **Source:** <vendor> <MCU> (<SDK>) — license: <license> / use: <permitted use>
 - **Target:** <AURIX device / board>
